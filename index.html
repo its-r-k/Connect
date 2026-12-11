@@ -143,6 +143,35 @@ video.scan { width: 100%; border-radius: 12px; background: #000; }
 a.btn { display: inline-block; text-align: center; text-decoration: none; border: 1px solid var(--line); border-radius: 10px; color: var(--text); background: var(--card); }
 a.btn.primary { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
 .fname-big { font-weight: 600; overflow-wrap: anywhere; }
+
+/* groups, voice notes, calls, typing, read ticks */
+.avatar.group { border-radius: 12px; }
+.picklist { display: flex; flex-direction: column; gap: 6px; max-height: 40vh; overflow: auto; margin: 6px 0 10px; }
+label.pick { display: flex; align-items: center; gap: 10px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; }
+label.pick input { width: auto; flex: 0 0 auto; }
+.members { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
+.member { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+button.danger { color: var(--danger); }
+.danger-btn { color: var(--danger); border-color: var(--danger); }
+.msg .author { font-size: 12px; font-weight: 600; color: var(--brand); margin-bottom: 2px; }
+.msg .t.read { color: #1e88e5; }
+.sysline { align-self: center; font-size: 12px; color: var(--muted); background: var(--card); border: 1px solid var(--line);
+  border-radius: 999px; padding: 4px 12px; margin: 4px 0; text-align: center; max-width: 90%; }
+.sysline.callline { cursor: pointer; }
+.file.voice audio { width: 230px; max-width: 100%; display: block; margin-bottom: 4px; }
+.composer .mic, .chathead .call { flex: 0 0 auto; font-size: 20px; line-height: 1; width: 40px; }
+.recbar { display: none; flex: 1; align-items: center; gap: 8px; }
+.composer.recording .recbar { display: flex; }
+.composer.recording textarea, .composer.recording .attach, .composer.recording .mic, .composer.recording .sendbtn { display: none; }
+.recdot { width: 10px; height: 10px; border-radius: 50%; background: var(--danger); animation: recblink 1s infinite; }
+@keyframes recblink { 50% { opacity: .2; } }
+.callbox { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.callcard { background: var(--card); border-radius: 18px; padding: 28px 20px; width: 100%; max-width: 340px; text-align: center;
+  display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.avatar.big { width: 84px; height: 84px; font-size: 30px; }
+.callbtns { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 14px; }
+.callbtns button { min-width: 96px; }
+.callbtns button.on { background: var(--brand); color: var(--brand-ink); }
 </style>
 </head>
 <body>
@@ -198,6 +227,7 @@ a.btn.primary { background: var(--brand); color: var(--brand-ink); border-color:
       <div class="actions">
         <button id="btnShowQr" class="primary">Show my QR</button>
         <button id="btnScan">Scan a QR</button>
+        <button id="btnNewGroup">New group</button>
       </div>
       <div id="netNote" class="note small"></div>
       <div id="contacts" class="contacts"></div>
@@ -215,6 +245,7 @@ a.btn.primary { background: var(--brand); color: var(--brand-ink); border-color:
             <div id="chatName" class="chatname"></div>
             <div class="muted small"><span id="chatId" class="mono"></span> &middot; <span id="chatStatus"></span></div>
           </div>
+          <button id="btnCall" class="icon call" title="Voice call" aria-label="Voice call">&#9990;</button>
           <button id="btnTemp" class="chip" title="Temporary chat">Temporary: off</button>
           <button id="btnChatMenu" class="icon" aria-label="Chat options">&#8942;</button>
         </div>
@@ -224,7 +255,10 @@ a.btn.primary { background: var(--brand); color: var(--brand-ink); border-color:
           <button id="btnAttach" type="button" class="icon attach" title="Send a photo, video or file" aria-label="Send a photo, video or file">+</button>
           <input id="fileInput" type="file" multiple class="hidden">
           <textarea id="msgInput" rows="1" maxlength="4000" placeholder="Type a message"></textarea>
-          <button class="primary" type="submit">Send</button>
+          <div id="recBar" class="recbar"><span class="recdot"></span><span id="recTime">0:00</span><span class="grow muted small">Recording voice note</span>
+            <button id="recCancel" type="button">Cancel</button><button id="recSend" type="button" class="primary">Send</button></div>
+          <button id="btnMic" type="button" class="icon mic hidden" title="Record a voice note" aria-label="Record a voice note">&#127908;</button>
+          <button class="primary sendbtn" type="submit">Send</button>
         </form>
       </div>
     </main>
@@ -237,6 +271,16 @@ a.btn.primary { background: var(--brand); color: var(--brand-ink); border-color:
     <div id="modalBody"></div>
   </div>
 </div>
+
+<div id="callBox" class="callbox hidden" role="dialog" aria-label="Voice call">
+  <div class="callcard">
+    <div id="callAvatar" class="avatar big"></div>
+    <div id="callName" class="chatname"></div>
+    <div id="callState" class="muted"></div>
+    <div id="callBtns" class="callbtns"></div>
+  </div>
+</div>
+<audio id="remoteAudio" autoplay playsinline></audio>
 
 <div id="toast" class="toast hidden"></div>
 
@@ -12661,6 +12705,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
  *   accept/decline pop-up, and paired devices find each other again by themselves. Messages never
  *   go through it: they still travel directly over the Wi-Fi. With no internet, the reply QR is used.
  * - Photos, videos and any other file go directly over the Wi-Fi too, after the receiver accepts.
+ * - Group chats, voice notes, one-to-one voice calls, typing indicators and read ticks, all over the same direct links.
  * - Everything kept on the device (ID, name, pairings, messages) is encrypted with AES-GCM
  *   in IndexedDB. The key is a non-exportable browser key, or comes from an optional app PIN.
  */
@@ -12816,7 +12861,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   function contactRecord(c) {
     return { id: c.id, name: c.name, secret: c.secret, pairedAt: c.pairedAt, lastSeen: c.lastSeen,
       temp: !!c.temp, tempAt: c.tempAt || 0, removedByThem: !!c.removedByThem, unread: c.unread || 0, last: c.last || null,
-      rid: c.rid || null };
+      rid: c.rid || null, viaGroup: c.viaGroup || "" };
   }
   function saveContact(c) {
     if (!c.rec) c.rec = "c-" + newKey();
@@ -12824,8 +12869,8 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   }
   function saveMessage(m) {
     if (m.temp) return Promise.resolve();
-    var rec = { id: m.id, peer: m.peer, from: m.from, text: m.text, ts: m.ts, status: m.status };
-    if (m.file) rec.file = { name: m.file.name, size: m.file.size, type: m.file.type, state: m.file.state, got: m.file.got || 0, saved: !!m.file.saved, note: m.file.note || "" };
+    var rec = {};
+    Object.keys(m).forEach(function (k) { if (k !== "loadingUrl" && k !== "noData" && k !== "dirty") rec[k] = m[k]; });
     return save("m-" + m.id, rec);
   }
   function saveMe() { return save("me", me); }
@@ -12837,11 +12882,12 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       });
       return Promise.all(jobs);
     }).then(function (items) {
-      me = null; contacts = {}; messages = {};
+      me = null; contacts = {}; messages = {}; groups = {}; fileIndex = {};
       items.forEach(function (it) {
         if (it.k === "me") me = it.obj;
         else if (it.k.indexOf("c-") === 0) { it.obj.rec = it.k; contacts[it.obj.id] = it.obj; }
-        else if (it.k.indexOf("m-") === 0) (messages[it.obj.peer] = messages[it.obj.peer] || []).push(it.obj);
+        else if (it.k.indexOf("g-") === 0) { it.obj.rec = it.k; groups[it.obj.gid] = it.obj; }
+        else if (it.k.indexOf("m-") === 0) { (messages[it.obj.peer] = messages[it.obj.peer] || []).push(it.obj); if (it.obj.file) fileIndex[it.obj.id] = it.obj; }
       });
       Object.keys(messages).forEach(function (p) { messages[p].sort(function (a, b) { return a.ts - b.ts; }); });
       filesAfterLoad();
@@ -13116,6 +13162,8 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     if (conns[c.peer] === c) {
       delete conns[c.peer];
       filesOnClose(c.peer);
+      if (call && call.peer === c.peer && call.state !== "live" && call.state !== "connecting") endCall("dropped", false);
+      Object.keys(typing).forEach(function (k) { if (typing[k][c.peer]) delete typing[k][c.peer]; });
       if (contacts[c.peer]) { contacts[c.peer].lastSeen = Date.now(); saveContact(contacts[c.peer]); }
       renderContacts(); if (openId === c.peer) renderChatHead();
       updateNet();
@@ -13172,6 +13220,16 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       case "file": return onFileOffer(c, msg);
       case "fget": return onFileGet(c, msg);
       case "fno": case "fdone": case "fcancel": return onFileReply(c, msg);
+      case "ginfo": return onGinfo(c, msg);
+      case "intro": return onIntro(c, msg);
+      case "gmsg": return onGMsg(c, msg);
+      case "gack": return onGAck(c, msg);
+      case "gleave": return onGLeave(c, msg);
+      case "gtemp": return onGTemp(c, msg);
+      case "read": return onRead(c, msg);
+      case "typing": return onTyping(c, msg);
+      case "call": return onCall(c, msg);
+      case "cring": case "cans": case "cend": return onCallReply(c, msg);
     }
   }
 
@@ -13225,6 +13283,8 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     send(c, { t: "ping" });
     flushOutbox(c.peer);
     filesOnConnect(c.peer);
+    groupsOnConnect(c.peer);
+    flushReads(c.peer);
     Object.keys(conns).forEach(function (k) { if (k !== c.peer) send(conns[k], { t: "joined" }); });
     renderContacts();
     if (openId === c.peer) renderChatHead();
@@ -13571,6 +13631,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     var list = messages[m.peer] = messages[m.peer] || [];
     if (list.some(function (x) { return x.id === m.id; })) return false;
     list.push(m);
+    if (m.file) fileIndex[m.id] = m;
     list.sort(function (a, b) { return a.ts - b.ts; });
     return true;
   }
@@ -13581,6 +13642,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   }
 
   function sendText(text) {
+    if (isG(openId)) { var g = gOf(openId); return g ? sendGroupText(g, text) : false; }
     var ct = contacts[openId];
     if (!ct || !text) return false;
     if (ct.removedByThem) { toast(ct.name + " removed this pairing. Pair again by QR to chat."); return false; }
@@ -13612,6 +13674,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     var ct = contacts[c.peer];
     var m = { id: msg.id.slice(0, 40), peer: c.peer, from: c.peer, text: text, ts: Number(msg.ts) || Date.now(), status: "received", temp: !!msg.temp };
     send(c, { t: "ack", id: m.id });
+    stopTyping(c.peer, c.peer);
     if (!addMessage(m)) return;
     setLast(ct, m);
     if (openId === c.peer && !document.hidden) ct.unread = 0;
@@ -13619,13 +13682,14 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     saveMessage(m);
     saveContact(ct);
     renderContacts();
-    if (openId === c.peer) renderMessages();
+    if (openId === c.peer) { renderMessages(); if (!document.hidden) sendReads(c.peer); }
   }
 
   function onAck(c, msg) {
     (messages[c.peer] || []).some(function (m) {
       if (m.id === msg.id && m.from === me.id) {
-        m.status = "delivered"; saveMessage(m);
+        if (m.status !== "read") m.status = "delivered";
+        saveMessage(m);
         if (openId === c.peer) renderMessages();
         return true;
       }
@@ -13691,6 +13755,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     return "file";
   }
   function fileLabel(f) {
+    if (f.voice) return "Voice note " + fmtDur(f.dur || 0);
     var k = fileKind(f);
     return (k === "image" ? "Photo: " : k === "video" ? "Video: " : k === "audio" ? "Audio: " : "File: ") + f.name;
   }
@@ -13706,11 +13771,11 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       r.readAsArrayBuffer(b);
     });
   }
-  function findMsg(peer, id) {
-    var hit = null;
-    (messages[peer] || []).some(function (m) { if (m.id === id) { hit = m; return true; } return false; });
-    return hit;
-  }
+  var fileIndex = {}; // file message id -> message
+  // The device a file moves to or from: in a group, the member who sent it.
+  function tp(m) { return m.xpeer || m.peer; }
+  function findMsg(peer, id) { var m = fileIndex[id]; return m && tp(m) === peer ? m : null; }
+  function fileMsgsFor(peer) { return Object.keys(fileIndex).map(function (k) { return fileIndex[k]; }).filter(function (m) { return tp(m) === peer; }); }
 
   // Encrypted copy of a file kept in the chat: record "f-<id>" = {iv, bin}.
   function saveFileData(id, blob) {
@@ -13746,18 +13811,25 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   function storedSource(m) {
     if (outFiles[m.id]) return Promise.resolve(outFiles[m.id]);
     if (m.temp || m.file.size > KEEP_MAX) return Promise.resolve(null);
-    return loadFileData(m.id, m.file.type).then(function (b) { if (b) outFiles[m.id] = b; return b; });
+    return loadFileData(m.src || m.id, m.file.type).then(function (b) { if (b) outFiles[m.id] = b; return b; });
   }
 
   // ---- sending
-  function sendFiles(list) {
-    var ct = contacts[openId];
-    if (!ct || !list || !list.length) return;
-    if (ct.removedByThem) { toast(ct.name + " removed this pairing. Pair again by QR to chat."); return; }
-    if (ct.temp && !conns[openId]) { toast("In a temporary chat, files can only be sent while " + ct.name + " is connected."); return; }
+  function fileMeta(f, opts, state) {
+    var meta = { name: cleanName(f.name), size: f.size, type: String(f.type || "").slice(0, 100), state: state, got: 0 };
+    if (opts && opts.voice) { meta.voice = true; meta.dur = opts.dur || 0; }
+    return meta;
+  }
+
+  function sendFiles(list, opts) {
+    var chat = opts && opts.chat || openId;
+    if (!list || !list.length || !chatCanSend(chat)) return;
+    if (isG(chat)) return sendGroupFiles(gOf(chat), list, opts);
+    var ct = contacts[chat];
+    if (ct.temp && !conns[chat]) { toast("In a temporary chat, files can only be sent while " + ct.name + " is connected."); return; }
     Array.prototype.forEach.call(list, function (f) {
-      var meta = { name: cleanName(f.name), size: f.size, type: String(f.type || "").slice(0, 100), state: "offer", got: 0 };
-      var m = { id: newKey(), peer: openId, from: me.id, text: "", ts: Date.now(), status: "queued", temp: !!ct.temp, file: meta };
+      var meta = fileMeta(f, opts, "offer");
+      var m = { id: newKey(), peer: chat, from: me.id, text: "", ts: Date.now(), status: "queued", temp: !!ct.temp, file: meta };
       m.text = fileLabel(meta);
       outFiles[m.id] = f;
       if (f.size <= KEEP_MAX) fileUrls[m.id] = objUrl(f);
@@ -13768,12 +13840,45 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       saveMessage(m);
     });
     saveContact(ct);
-    renderMessages(); renderContacts();
+    if (openId === chat) renderMessages();
+    renderContacts();
+  }
+
+  // In a group, the file goes to each member separately (one hidden "carrier" per member).
+  function sendGroupFiles(g, list, opts) {
+    var key = gkey(g.gid);
+    var targets = others(g).filter(function (p) { return !g.temp || conns[p]; });
+    if (!targets.length) { toast(g.temp ? "In a temporary group, files only go to members who are connected right now." : "Nobody else is in this group."); return; }
+    Array.prototype.forEach.call(list, function (f) {
+      var meta = fileMeta(f, opts, "group");
+      var gm = { id: newKey(), peer: key, from: me.id, text: "", ts: Date.now(), status: "sent", temp: !!g.temp, file: meta, carriers: {} };
+      gm.text = fileLabel(meta);
+      if (f.size <= KEEP_MAX) fileUrls[gm.id] = objUrl(f);
+      addMessage(gm);
+      setLast(g, gm);
+      if (!gm.temp && f.size <= KEEP_MAX) saveFileData(gm.id, f);
+      targets.forEach(function (p) {
+        var cm = { id: newKey(), peer: p, from: me.id, text: gm.text, ts: gm.ts, status: "queued", temp: gm.temp, hidden: true,
+          gid: g.gid, gmsg: gm.id, src: gm.id, file: fileMeta(f, opts, "offer") };
+        gm.carriers[p] = cm.id;
+        outFiles[cm.id] = f;
+        addMessage(cm);
+        offerFile(cm);
+        saveMessage(cm);
+      });
+      saveMessage(gm);
+    });
+    saveGroup(g);
+    if (openId === key) renderMessages();
+    renderContacts();
   }
 
   function offerFile(m) {
-    var c = conns[m.peer], f = m.file;
-    if (c && send(c, { t: "file", id: m.id, ts: m.ts, name: f.name, size: f.size, type: f.type, temp: m.temp }) && m.status === "queued") m.status = "sent";
+    var c = conns[tp(m)], f = m.file;
+    var o = { t: "file", id: m.id, ts: m.ts, name: f.name, size: f.size, type: f.type, temp: m.temp };
+    if (m.gid) o.g = m.gid;
+    if (f.voice) { o.voice = 1; o.dur = f.dur || 0; }
+    if (c && send(c, o) && m.status === "queued") m.status = "sent";
   }
 
   function onFileGet(c, msg) {
@@ -13861,26 +13966,35 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       else if (st === "receiving" || st === "paused") resumeIn(m);
       return;
     }
-    var ct = contacts[c.peer];
+    var chat = c.peer, ct = contacts[c.peer], g = null;
+    if (msg.g) {
+      g = groups[String(msg.g)];
+      if (!g || g.gone || !isMember(g, c.peer)) return;
+      chat = gkey(g.gid); ct = g;
+    }
     var meta = { name: cleanName(msg.name), size: size, type: String(msg.type || "").slice(0, 100), state: "incoming", got: 0 };
-    m = { id: id, peer: c.peer, from: c.peer, text: "", ts: Number(msg.ts) || Date.now(), status: "received", temp: !!msg.temp, file: meta };
+    if (msg.voice) { meta.voice = true; meta.dur = Math.max(0, Math.min(3600, Number(msg.dur) || 0)); }
+    m = { id: id, peer: chat, from: c.peer, text: "", ts: Number(msg.ts) || Date.now(), status: "received", temp: !!msg.temp, file: meta };
+    if (g) m.xpeer = c.peer;
     m.text = fileLabel(meta);
     if (!addMessage(m)) return;
     setLast(ct, m);
-    if (openId === c.peer && !document.hidden) ct.unread = 0;
+    if (openId === chat && !document.hidden) ct.unread = 0;
     else ct.unread = (ct.unread || 0) + 1;
     beep();
-    saveMessage(m); saveContact(ct);
+    saveMessage(m);
+    if (g) saveGroup(g); else saveContact(ct);
     renderContacts();
-    if (openId === c.peer) renderMessages();
-    promptFile(m);
+    if (openId === chat) { renderMessages(); if (!document.hidden) sendReads(chat); }
+    // Voice notes are small and expected, so they come in without asking. Other files ask first.
+    if (meta.voice && size <= KEEP_MAX) acceptFile(m); else promptFile(m);
   }
 
   function promptFile(m) {
     if (!$("modal").classList.contains("hidden")) return; // the chat shows Accept and Decline too
-    var ct = contacts[m.peer], f = m.file;
+    var ct = contacts[tp(m)] || { name: "someone" }, f = m.file, g = gOf(m.peer);
     openModal(function (body) {
-      body.appendChild(el("h2", null, "Accept a file from " + ct.name + "?"));
+      body.appendChild(el("h2", null, "Accept a file from " + ct.name + (g ? " in " + g.name : "") + "?"));
       body.appendChild(el("p", "fname-big", f.name));
       body.appendChild(el("p", "muted", fmtSize(f.size) + (f.size > KEEP_MAX
         ? ". It's big, so it will be saved to this device as a normal download, not kept in the chat. Keep both screens on until it finishes."
@@ -13929,7 +14043,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   }
 
   function askFrom(m, from) {
-    var c = conns[m.peer];
+    var c = conns[tp(m)];
     if (c) send(c, { t: "fget", id: m.id, from: from });
   }
 
@@ -13960,7 +14074,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     var id = dec.decode(u.subarray(0, 16));
     var off = new DataView(buf, 16, 8).getFloat64(0);
     var x = xfers[id];
-    if (!x || x.dir !== "in" || x.m.peer !== c.peer || x.m.file.state !== "receiving") return;
+    if (!x || x.dir !== "in" || tp(x.m) !== c.peer || x.m.file.state !== "receiving") return;
     if (off !== x.got) return; // a piece sent before a resume
     var f = x.m.file, data = u.slice(24);
     if (x.got + data.length > f.size) return;
@@ -14008,7 +14122,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   function declineFile(m) {
     if (m.file.state !== "incoming") return;
     m.file.state = "declined"; saveMessage(m);
-    var c = conns[m.peer]; if (c) send(c, { t: "fno", id: m.id });
+    var c = conns[tp(m)]; if (c) send(c, { t: "fno", id: m.id });
     refreshFile(m, true);
   }
 
@@ -14029,7 +14143,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     if (m.file.state === "incoming") return declineFile(m);
     dropTransfer(m);
     m.file.state = "cancelled"; saveMessage(m);
-    var c = conns[m.peer]; if (c) send(c, { t: "fcancel", id: m.id });
+    var c = conns[tp(m)]; if (c) send(c, { t: "fcancel", id: m.id });
     refreshFile(m, true);
   }
 
@@ -14065,20 +14179,20 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   function filesOnClose(peer) {
     sendQueue[peer] = [];
     sendingNow[peer] = null;
-    (messages[peer] || []).forEach(function (m) {
-      if (!m.file) return;
+    fileMsgsFor(peer).forEach(function (m) {
       if (m.file.state === "sending" || m.file.state === "receiving" || m.file.state === "sent") {
         if (m.file.state === "sending" || m.file.state === "sent") { var x = xfers[m.id]; if (x) x.stop = true; delete xfers[m.id]; }
         m.file.state = "paused"; saveMessage(m);
       }
     });
-    if (openId === peer) renderMessages();
+    if (openId === peer || isG(openId)) renderMessages();
+    filesAwake();
   }
 
   function filesOnConnect(peer) {
     var c = conns[peer];
-    (messages[peer] || []).forEach(function (m) {
-      if (!m.file || m.from !== me.id) return;
+    fileMsgsFor(peer).forEach(function (m) {
+      if (m.from !== me.id) return;
       if (["offer", "sending", "sent", "paused"].indexOf(m.file.state) < 0) return;
       storedSource(m).then(function (src) {
         if (conns[peer] !== c) return;
@@ -14137,7 +14251,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   }
 
   function fileStatus(m) {
-    var f = m.file, mine = m.from === me.id, ct = contacts[m.peer], on = !!conns[m.peer];
+    var f = m.file, mine = m.from === me.id, ct = contacts[tp(m)] || { name: "them" }, on = !!conns[tp(m)];
     var pct = f.size ? Math.floor(f.got / f.size * 100) : 0;
     var x = xfers[m.id], speed = "";
     if (x && (f.state === "sending" || f.state === "receiving")) {
@@ -14164,19 +14278,50 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     return "";
   }
 
+  function groupFileInfo(gm) {
+    var g = gOf(gm.peer), parts = Object.keys(gm.carriers || {}).map(function (p) { return fileIndex[gm.carriers[p]]; }).filter(Boolean);
+    var done = 0, moving = 0, got = 0, total = 0, open = [], notes = [];
+    parts.forEach(function (cm) {
+      var st = cm.file.state, who = memberName(g, cm.peer);
+      if (st === "done") done++;
+      if (st === "sending" || st === "sent" || st === "paused") { moving++; got += cm.file.got || 0; total += cm.file.size; }
+      if (["offer", "sending", "sent", "paused"].indexOf(st) >= 0) open.push(cm);
+      if (st === "declined") notes.push(who + " declined");
+      if (st === "failed" || st === "cancelled") notes.push(who + ": " + (st === "failed" ? "didn't go through" : "cancelled"));
+    });
+    var waiting = parts.filter(function (cm) { return cm.file.state === "offer"; }).length;
+    var text = "Delivered to " + done + " of " + parts.length;
+    if (moving) text += " · sending " + (total ? Math.floor(got / total * 100) : 0) + "%";
+    if (waiting) text += " · " + waiting + " still to accept";
+    if (notes.length) text += " · " + notes.join(", ");
+    return { text: text, moving: moving, got: got, total: total, open: open };
+  }
+
   function fileBody(m) {
     var f = m.file, mine = m.from === me.id, url = fileUrls[m.id], kind = fileKind(f);
-    var box = el("div", "file");
+    var box = el("div", "file" + (f.voice ? " voice" : ""));
     box.dataset.fid = m.id;
     if (!url) loadFileUrl(m);
-    if (url && f.state === "done" || url && mine && f.size <= KEEP_MAX) {
-      if (kind === "image") { var img = el("img", "fimg"); img.src = url; img.alt = f.name; img.onclick = function () { window.open(url, "_blank"); }; box.appendChild(img); }
-      else if (kind === "video" && f.size <= KEEP_MAX) { var v = el("video", "fimg"); v.src = url; v.controls = true; v.playsInline = true; v.preload = "metadata"; box.appendChild(v); }
-      else if (kind === "audio" && f.size <= KEEP_MAX) { var a = el("audio"); a.src = url; a.controls = true; box.appendChild(a); }
+    if (m.carriers) {
+      var info = groupFileInfo(m);
+      if (url) box.appendChild(mediaEl(m, url, kind));
+      var gl = el("div", "fline");
+      gl.appendChild(el("span", "fname", f.voice ? "Voice note" : f.name));
+      gl.appendChild(el("span", "fsize", f.voice ? fmtDur(f.dur) : fmtSize(f.size)));
+      box.appendChild(gl);
+      if (info.moving) { var gb = el("progress"); gb.max = info.total || 1; gb.value = info.got; box.appendChild(gb); }
+      box.appendChild(el("div", "fstatus", info.text));
+      if (info.open.length) {
+        var ga = el("div", "facts"), gc = el("button", "", "Cancel");
+        gc.onclick = function () { info.open.forEach(cancelFile); refreshFile(m, true); };
+        ga.appendChild(gc); box.appendChild(ga);
+      }
+      return box;
     }
+    if (url && f.state === "done" || url && mine && f.size <= KEEP_MAX) { var me1 = mediaEl(m, url, kind); if (me1) box.appendChild(me1); }
     var line = el("div", "fline");
-    line.appendChild(el("span", "fname", f.name));
-    line.appendChild(el("span", "fsize", fmtSize(f.size)));
+    line.appendChild(el("span", "fname", f.voice ? "Voice note" : f.name));
+    line.appendChild(el("span", "fsize", f.voice ? fmtDur(f.dur) : fmtSize(f.size)));
     box.appendChild(line);
     if (f.state === "sending" || f.state === "receiving" || f.state === "paused") {
       var bar = el("progress"); bar.max = f.size || 1; bar.value = f.got || 0; box.appendChild(bar);
@@ -14192,7 +14337,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       var cancel = el("button", "", "Cancel"); cancel.onclick = function () { cancelFile(m); };
       acts.appendChild(cancel);
     }
-    if (url && f.state === "done" && (!mine || kind === "file")) {
+    if (url && f.state === "done" && !f.voice && (!mine || kind === "file")) {
       var save = el("a", "btn" + (!mine && f.size > KEEP_MAX && !f.saved ? " primary" : ""), f.saved ? "Save again" : "Save");
       save.href = url; save.download = f.name;
       save.onclick = function () { if (!mine) { f.saved = true; saveMessage(m); setTimeout(function () { refreshFile(m, true); }, 50); } };
@@ -14202,8 +14347,18 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     return box;
   }
 
+  function mediaEl(m, url, kind) {
+    var f = m.file;
+    if (kind === "image") { var img = el("img", "fimg"); img.src = url; img.alt = f.name; img.onclick = function () { window.open(url, "_blank"); }; return img; }
+    if (kind === "video" && f.size <= KEEP_MAX) { var v = el("video", "fimg"); v.src = url; v.controls = true; v.playsInline = true; v.preload = "metadata"; return v; }
+    if (kind === "audio" && f.size <= KEEP_MAX) { var a = el("audio"); a.src = url; a.controls = true; a.preload = "metadata"; return a; }
+    return null;
+  }
+
   var refreshAt = {};
   function refreshFile(m, now) {
+    if (now) filesAwake();
+    if (m.gmsg) { var parent = fileIndex[m.gmsg]; if (parent) refreshFile(parent, now); return; }
     if (openId !== m.peer) return;
     var t = Date.now();
     if (!now && refreshAt[m.id] && t - refreshAt[m.id] < 250) return;
@@ -14212,7 +14367,8 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     if (!old) return renderMessages();
     if (!now) {
       var bar = old.querySelector("progress"), st = old.querySelector(".fstatus");
-      if (bar && st) { bar.value = m.file.got || 0; st.textContent = fileStatus(m); return; }
+      if (m.carriers) { var info = groupFileInfo(m); if (bar && st) { bar.max = info.total || 1; bar.value = info.got; st.textContent = info.text; return; } }
+      else if (bar && st) { bar.value = m.file.got || 0; st.textContent = fileStatus(m); return; }
     }
     old.parentNode.replaceChild(fileBody(m), old);
   }
@@ -14223,6 +14379,644 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     $("fileInput").value = "";
     sendFiles(list);
   };
+
+  // ------------------------------------------------------------------ groups
+  // A group is made by one person (the owner) from devices they are paired with. The owner pairs the
+  // members with each other (it hands each pair a fresh shared secret over the encrypted links), so
+  // every member talks to every other member directly. Messages go from the writer to each member;
+  // a member who is away gets them the next time both devices are connected.
+  var groups = {}; // gid -> {gid, rec, name, owner, members:[{id,name}], v, temp, tempAt, intro, kicked, unread, last, gone}
+  function gkey(gid) { return "g:" + gid; }
+  function isG(id) { return typeof id === "string" && id.indexOf("g:") === 0; }
+  function gOf(id) { return isG(id) ? groups[id.slice(2)] || null : null; }
+  function chatObj(id) { return isG(id) ? gOf(id) : contacts[id]; }
+  function memberIds(g) { return g.members.map(function (x) { return x.id; }); }
+  function others(g) { return memberIds(g).filter(function (id) { return id !== me.id; }); }
+  function isMember(g, id) { return memberIds(g).indexOf(id) >= 0; }
+  function memberName(g, id) {
+    if (id === me.id) return "You";
+    if (contacts[id] && contacts[id].name) return contacts[id].name;
+    var hit = null; (g ? g.members : []).some(function (x) { if (x.id === id) { hit = x.name; return true; } return false; });
+    return hit || id;
+  }
+  function groupRecord(g) {
+    return { gid: g.gid, name: g.name, owner: g.owner, members: g.members, v: g.v, temp: !!g.temp, tempAt: g.tempAt || 0,
+      intro: g.intro || {}, kicked: g.kicked || [], unread: g.unread || 0, last: g.last || null, gone: g.gone || "", ended: !!g.ended };
+  }
+  function saveGroup(g) {
+    if (!g.rec) g.rec = "g-" + newKey();
+    return save(g.rec, groupRecord(g));
+  }
+  function ginfoOf(g) { return { gid: g.gid, name: g.name, owner: g.owner, members: g.members, v: g.v, ended: !!g.ended }; }
+  function introKey(a, b) { return a < b ? a + "|" + b : b + "|" + a; }
+  function sysLine(chat, text) {
+    var o = chatObj(chat);
+    var m = { id: newKey(), peer: chat, from: me.id, text: text, ts: Date.now(), status: "sys", sys: true, temp: !!(o && o.temp) };
+    addMessage(m); saveMessage(m);
+    if (openId === chat) renderMessages();
+  }
+
+  function createGroup(name, ids) {
+    var g = { gid: newKey(), name: name, owner: me.id, v: Date.now(), temp: false, tempAt: 0, intro: {}, kicked: [], unread: 0, last: null, gone: "",
+      members: [{ id: me.id, name: me.name }].concat(ids.map(function (id) { return { id: id, name: contacts[id].name }; })) };
+    groups[g.gid] = g;
+    saveGroup(g).then(function () {
+      sysLine(gkey(g.gid), "You made the group with " + ids.map(function (id) { return contacts[id].name; }).join(", "));
+      shareGroup(g);
+    });
+    renderContacts();
+    openChat(gkey(g.gid));
+  }
+
+  // Owner only: tell members who is in the group, and pair them with each other.
+  function shareGroup(g, onlyPeer) {
+    if (g.owner !== me.id) return;
+    var dirty = false;
+    (g.kicked || []).forEach(function (p) {
+      if (onlyPeer && p !== onlyPeer) return;
+      if (conns[p] && send(conns[p], { t: "ginfo", g: ginfoOf(g) })) { g.kicked = g.kicked.filter(function (x) { return x !== p; }); dirty = true; }
+    });
+    others(g).forEach(function (p) {
+      if (onlyPeer && p !== onlyPeer) return;
+      var c = conns[p];
+      if (!c) return;
+      send(c, { t: "ginfo", g: ginfoOf(g) });
+      if (g.ended) return;
+      others(g).forEach(function (q) {
+        if (q === p) return;
+        var k = introKey(p, q);
+        if (!g.intro[k]) { g.intro[k] = b64u(rand(32)); dirty = true; }
+        send(c, { t: "intro", g: g.gid, id: q, name: memberName(g, q), secret: g.intro[k], rid: contacts[q] && contacts[q].rid || null });
+      });
+    });
+    if (dirty) saveGroup(g);
+  }
+
+  function onGinfo(c, msg) {
+    var x = msg.g || {};
+    if (typeof x.gid !== "string" || !FILE_ID.test(x.gid) || x.owner !== c.peer) return;
+    var g = groups[x.gid];
+    if (g && g.owner !== c.peer) return;
+    if (g && (Number(x.v) || 0) < (g.v || 0)) return;
+    var mem = (Array.isArray(x.members) ? x.members : []).slice(0, 64).map(function (o) {
+      return { id: String(o && o.id || "").slice(0, 24), name: String(o && o.name || "").trim().slice(0, 40) };
+    }).filter(function (o) { return o.id; });
+    var inIt = mem.some(function (o) { return o.id === me.id; });
+    var name = String(x.name || "Group").trim().slice(0, 60) || "Group";
+    var isNew = !g;
+    if (isNew) {
+      if (!inIt || x.ended) return;
+      g = groups[x.gid] = { gid: x.gid, temp: false, tempAt: 0, intro: {}, kicked: [], unread: 0, last: null };
+    }
+    var wasGone = g.gone;
+    g.name = name; g.members = mem; g.v = Number(x.v) || Date.now(); g.owner = c.peer; g.ended = !!x.ended;
+    g.gone = x.ended ? "ended" : !inIt ? (wasGone === "left" ? "left" : "removed") : "";
+    saveGroup(g).then(function () {
+      if (isNew) sysLine(gkey(g.gid), contacts[c.peer].name + " added you to the group");
+      else if (g.gone && g.gone !== wasGone) sysLine(gkey(g.gid), g.gone === "ended" ? contacts[c.peer].name + " ended the group" : contacts[c.peer].name + " removed you from the group");
+    });
+    if (isNew) { beep(); toast(contacts[c.peer].name + " added you to " + name); }
+    renderContacts();
+    if (openId === gkey(g.gid)) renderChatHead();
+  }
+
+  function onIntro(c, msg) {
+    var g = groups[String(msg.g || "")];
+    if (!g || g.owner !== c.peer || g.gone) return;
+    var id = String(msg.id || "");
+    if (!isMember(g, id) || id === me.id || id === c.peer) return;
+    if (typeof msg.secret !== "string" || unb64u(msg.secret).length !== 32) return;
+    var ct = contacts[id];
+    if (ct && ct.secret) return; // already paired with each other
+    ct = ct || { id: id, pairedAt: Date.now(), temp: false, unread: 0 };
+    ct.secret = msg.secret; ct.name = String(msg.name || ct.name || id).slice(0, 40); ct.removedByThem = false;
+    ct.viaGroup = g.name;
+    if (typeof msg.rid === "string" && /^[A-Za-z0-9]{6,40}$/.test(msg.rid)) ct.rid = msg.rid;
+    contacts[id] = ct;
+    saveContact(ct);
+    renderContacts();
+    tryRelaysSoon();
+    srvHelloAll(true);
+  }
+
+  function sendGroupText(g, text) {
+    if (g.gone) { toast("You're no longer in this group."); return false; }
+    var targets = others(g);
+    if (!targets.length) { toast("Nobody else is in this group."); return false; }
+    if (g.temp) targets = targets.filter(function (p) { return conns[p]; });
+    if (g.temp && !targets.length) { toast("In a temporary group, messages only go to members who are connected right now."); return false; }
+    var m = { id: newKey(), peer: gkey(g.gid), from: me.id, text: text, ts: Date.now(), status: "queued", temp: !!g.temp, pending: targets.slice(), readBy: [] };
+    addMessage(m);
+    setLast(g, m);
+    targets.forEach(function (p) {
+      if (conns[p] && send(conns[p], { t: "gmsg", g: g.gid, id: m.id, ts: m.ts, text: text, temp: m.temp })) m.status = "sent";
+    });
+    saveMessage(m); saveGroup(g);
+    renderMessages(); renderContacts();
+    return true;
+  }
+
+  function onGMsg(c, msg) {
+    var g = groups[String(msg.g || "")];
+    if (!g || g.gone || !isMember(g, c.peer)) return;
+    var text = String(msg.text || "").slice(0, 4000);
+    if (!text || typeof msg.id !== "string") return;
+    var key = gkey(g.gid);
+    var m = { id: msg.id.slice(0, 40), peer: key, from: c.peer, text: text, ts: Number(msg.ts) || Date.now(), status: "received", temp: !!msg.temp };
+    send(c, { t: "gack", g: g.gid, id: m.id });
+    stopTyping(key, c.peer);
+    if (!addMessage(m)) return;
+    setLast(g, m);
+    if (openId === key && !document.hidden) { g.unread = 0; m.seen = true; } else { g.unread = (g.unread || 0) + 1; beep(); }
+    saveMessage(m); saveGroup(g);
+    renderContacts();
+    if (openId === key) { renderMessages(); sendReads(key); }
+  }
+
+  function groupTickUpdate(m) {
+    var g = gOf(m.peer);
+    if (!g) return;
+    var all = others(g);
+    if ((m.readBy || []).length && all.every(function (p) { return m.readBy.indexOf(p) >= 0; })) m.status = "read";
+    else if (!(m.pending || []).length && m.status !== "read") m.status = "delivered";
+  }
+
+  function onGAck(c, msg) {
+    var m = null;
+    (messages[gkey(String(msg.g || ""))] || []).some(function (x) { if (x.id === msg.id && x.from === me.id) { m = x; return true; } return false; });
+    if (!m || !m.pending) return;
+    m.pending = m.pending.filter(function (p) { return p !== c.peer; });
+    groupTickUpdate(m);
+    saveMessage(m);
+    if (openId === m.peer) renderMessages();
+  }
+
+  function onGLeave(c, msg) {
+    var g = groups[String(msg.g || "")];
+    if (!g || !isMember(g, c.peer)) return;
+    var who = memberName(g, c.peer);
+    if (g.owner === me.id) return removeMember(g, c.peer, who + " left the group");
+    g.members = g.members.filter(function (x) { return x.id !== c.peer; });
+    saveGroup(g);
+    sysLine(gkey(g.gid), who + " left the group");
+    if (openId === gkey(g.gid)) renderChatHead();
+  }
+
+  function removeMember(g, id, line) {
+    g.members = g.members.filter(function (x) { return x.id !== id; });
+    g.v = Date.now();
+    g.kicked = (g.kicked || []).concat([id]);
+    (messages[gkey(g.gid)] || []).forEach(function (m) {
+      if (m.pending && m.pending.indexOf(id) >= 0) { m.pending = m.pending.filter(function (p) { return p !== id; }); groupTickUpdate(m); saveMessage(m); }
+    });
+    saveGroup(g);
+    shareGroup(g);
+    sysLine(gkey(g.gid), line);
+    renderContacts();
+    if (openId === gkey(g.gid)) renderChatHead();
+  }
+
+  function addMembers(g, ids) {
+    ids.forEach(function (id) { if (!isMember(g, id)) g.members.push({ id: id, name: contacts[id].name }); });
+    g.kicked = (g.kicked || []).filter(function (p) { return ids.indexOf(p) < 0; });
+    g.v = Date.now();
+    saveGroup(g);
+    shareGroup(g);
+    sysLine(gkey(g.gid), "You added " + ids.map(function (id) { return contacts[id].name; }).join(", "));
+    renderContacts();
+    if (openId === gkey(g.gid)) renderChatHead();
+  }
+
+  function leaveGroup(g) {
+    if (g.owner === me.id) {
+      g.ended = true; g.gone = "ended"; g.v = Date.now();
+      g.kicked = (g.kicked || []).concat(others(g));
+      shareGroup(g);
+    } else {
+      others(g).forEach(function (p) { if (conns[p]) send(conns[p], { t: "gleave", g: g.gid }); });
+      g.gone = "left";
+    }
+    saveGroup(g);
+    sysLine(gkey(g.gid), g.gone === "ended" ? "You ended the group" : "You left the group");
+    renderContacts();
+    if (openId === gkey(g.gid)) renderChatHead();
+  }
+
+  function deleteGroup(g) {
+    var key = gkey(g.gid);
+    return clearHistory(key).then(function () { return g.rec ? idb.del(g.rec) : null; }).then(function () {
+      delete groups[g.gid]; delete messages[key];
+      if (openId === key) closeChat();
+      renderContacts();
+    });
+  }
+
+  function onGTemp(c, msg) {
+    var g = groups[String(msg.g || "")];
+    if (!g || !isMember(g, c.peer)) return;
+    var at = Number(msg.at) || 0;
+    if (at <= (g.tempAt || 0)) return;
+    g.temp = !!msg.on; g.tempAt = at;
+    saveGroup(g);
+    toast(memberName(g, c.peer) + " turned temporary chat " + (g.temp ? "on" : "off") + " in " + g.name);
+    if (openId === gkey(g.gid)) renderChatHead();
+  }
+
+  // Reconnected with a member: owner shares the group; everyone resends what that member missed.
+  function groupsOnConnect(peer) {
+    Object.keys(groups).forEach(function (gid) {
+      var g = groups[gid];
+      if (g.owner === me.id) shareGroup(g, peer);
+      if (g.gone || !isMember(g, peer)) return;
+      var c = conns[peer];
+      (messages[gkey(gid)] || []).forEach(function (m) {
+        if (m.from === me.id && !m.temp && !m.file && m.pending && m.pending.indexOf(peer) >= 0) {
+          if (send(c, { t: "gmsg", g: gid, id: m.id, ts: m.ts, text: m.text, temp: false }) && m.status === "queued") { m.status = "sent"; saveMessage(m); }
+        }
+      });
+    });
+    if (isG(openId)) renderChatHead();
+  }
+
+  // ------------------------------------------------------------------ read ticks
+  // When a chat is on screen, the messages in it count as read, and (unless switched off in
+  // Settings) the writer is told, so their ticks turn blue.
+  function sendReads(chat) {
+    var list = messages[chat] || [];
+    var byPeer = {};
+    list.forEach(function (m) {
+      if (m.from === me.id || m.sys || m.call) return;
+      if (!m.seen) { m.seen = true; m.dirty = true; }
+      if (!m.rs) (byPeer[m.xpeer || m.from] = byPeer[m.xpeer || m.from] || []).push(m);
+    });
+    Object.keys(byPeer).forEach(function (p) {
+      var c = conns[p], ms = byPeer[p];
+      if (me.noReceipts) { ms.forEach(function (m) { m.rs = true; m.dirty = true; }); return; }
+      if (!c) return;
+      for (var i = 0; i < ms.length; i += 200) {
+        var part = ms.slice(i, i + 200);
+        var o = { t: "read", ids: part.map(function (m) { return m.id; }) };
+        if (isG(chat)) o.g = chat.slice(2);
+        if (send(c, o)) part.forEach(function (m) { m.rs = true; m.dirty = true; });
+      }
+    });
+    list.forEach(function (m) { if (m.dirty) { delete m.dirty; saveMessage(m); } });
+  }
+
+  // Reconnected: send read notes for what was read while apart.
+  function flushReads(peer) {
+    if (openId && !document.hidden) sendReads(openId);
+    var chats = [peer].concat(Object.keys(groups).filter(function (gid) { return isMember(groups[gid], peer); }).map(gkey));
+    chats.forEach(function (chat) {
+      if ((messages[chat] || []).some(function (m) { return m.seen && !m.rs && (m.xpeer || m.from) === peer; })) sendReads(chat);
+    });
+  }
+
+  function onRead(c, msg) {
+    var ids = Array.isArray(msg.ids) ? msg.ids.slice(0, 500) : [];
+    var chat = msg.g ? gkey(String(msg.g)) : c.peer;
+    var changed = false;
+    ids.forEach(function (id) {
+      var m = null;
+      (messages[chat] || []).some(function (x) { if (x.id === id && x.from === me.id) { m = x; return true; } return false; });
+      if (!m && msg.g && fileIndex[id] && fileIndex[id].gmsg && fileIndex[id].peer === c.peer) m = fileIndex[fileIndex[id].gmsg];
+      if (!m) return;
+      if (isG(chat)) {
+        m.readBy = m.readBy || [];
+        if (m.readBy.indexOf(c.peer) < 0) m.readBy.push(c.peer);
+        if (m.pending) m.pending = m.pending.filter(function (p) { return p !== c.peer; });
+        groupTickUpdate(m);
+      } else m.status = "read";
+      saveMessage(m); changed = true;
+    });
+    if (changed && openId === chat) renderMessages();
+  }
+
+  // ------------------------------------------------------------------ typing
+  var typingSentAt = {}, typing = {}; // typing[chat][peer] = until
+  function noteTyping() {
+    if (me.noTyping || !openId || !$("msgInput").value.trim()) return;
+    if (Date.now() - (typingSentAt[openId] || 0) < 3000) return;
+    typingSentAt[openId] = Date.now();
+    var g = gOf(openId);
+    if (g) { if (!g.gone) others(g).forEach(function (p) { if (conns[p]) send(conns[p], { t: "typing", g: g.gid }); }); }
+    else if (conns[openId]) send(conns[openId], { t: "typing" });
+  }
+  function onTyping(c, msg) {
+    if (me.noTyping) return;
+    var chat = c.peer;
+    if (msg.g) { var g = groups[String(msg.g)]; if (!g || !isMember(g, c.peer)) return; chat = gkey(g.gid); }
+    (typing[chat] = typing[chat] || {})[c.peer] = Date.now() + 5000;
+    if (openId === chat) renderChatHead();
+    setTimeout(function () { if (openId === chat) renderChatHead(); }, 5200);
+  }
+  function stopTyping(chat, peer) {
+    if (typing[chat] && typing[chat][peer]) { delete typing[chat][peer]; if (openId === chat) renderChatHead(); }
+  }
+  function typingText(chat) {
+    var t = typing[chat] || {}, now = Date.now();
+    var who = Object.keys(t).filter(function (p) { return t[p] > now; });
+    if (!who.length) return "";
+    if (!isG(chat)) return "typing...";
+    var g = gOf(chat);
+    return who.length === 1 ? memberName(g, who[0]) + " is typing..." : who.length + " people are typing...";
+  }
+
+  // ------------------------------------------------------------------ keep the screen on
+  // Phones pause the page when the screen locks, which would stop a call or a transfer.
+  var wake = null, wakeWant = {};
+  function keepAwake(reason, on) {
+    if (on) wakeWant[reason] = 1; else delete wakeWant[reason];
+    var want = Object.keys(wakeWant).length > 0;
+    if (want && !wake && navigator.wakeLock && !document.hidden) {
+      wake = "pending";
+      navigator.wakeLock.request("screen").then(function (l) {
+        wake = l;
+        l.addEventListener("release", function () { if (wake === l) wake = null; });
+        if (!Object.keys(wakeWant).length) { l.release().catch(function () {}); wake = null; }
+      }).catch(function () { wake = null; });
+    }
+    if (!want && wake && wake !== "pending") { wake.release().catch(function () {}); wake = null; }
+  }
+  function filesAwake() {
+    keepAwake("files", Object.keys(xfers).some(function (k) { var x = xfers[k]; return x && !x.stop && (x.m.file.state === "sending" || x.m.file.state === "receiving"); }));
+  }
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) keepAwake("refresh", false); });
+
+  // ------------------------------------------------------------------ voice notes
+  var rec = null;
+  function recMime() {
+    if (!window.MediaRecorder || !MediaRecorder.isTypeSupported) return "";
+    // MP4/AAC first: iPhones and Android phones can both play it.
+    var list = ["audio/mp4", "audio/mp4;codecs=mp4a.40.2", "audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus"];
+    for (var i = 0; i < list.length; i++) if (MediaRecorder.isTypeSupported(list[i])) return list[i];
+    return "";
+  }
+  function fmtDur(s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2); }
+  function canMic() { return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia); }
+  function stopStream(s) { try { s.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { /* ignore */ } }
+  function chatCanSend(chat) {
+    var g = gOf(chat), ct = contacts[chat];
+    if (g) { if (g.gone) { toast("You're no longer in this group."); return false; } return true; }
+    if (!ct) return false;
+    if (ct.removedByThem) { toast(ct.name + " removed this pairing. Pair again by QR to chat."); return false; }
+    return true;
+  }
+
+  function startRec() {
+    if (rec || !openId || !chatCanSend(openId)) return;
+    if (!canMic() || !window.MediaRecorder) return toast("This browser can't record voice notes here.");
+    var chat = openId;
+    rec = { starting: true, chat: chat };
+    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).then(function (stream) {
+      if (!rec || rec.chat !== chat || !rec.starting) return stopStream(stream);
+      var mime = recMime(), r;
+      try { r = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream); }
+      catch (e) { r = new MediaRecorder(stream); }
+      var chunks = [];
+      r.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
+      rec = { r: r, stream: stream, chunks: chunks, t0: Date.now(), chat: chat };
+      rec.timer = setInterval(function () {
+        var s = (Date.now() - rec.t0) / 1000;
+        $("recTime").textContent = fmtDur(s);
+        if (s >= 600) stopRec(true); // 10 minutes at most
+      }, 250);
+      r.start(1000);
+      $("recTime").textContent = "0:00";
+      $("composer").classList.add("recording");
+    }).catch(function () {
+      rec = null;
+      toast("Couldn't use the microphone. Allow microphone access for this site and try again.");
+    });
+  }
+
+  function stopRec(sendIt) {
+    var x = rec;
+    if (!x) return;
+    rec = null;
+    $("composer").classList.remove("recording");
+    if (x.starting) return;
+    clearInterval(x.timer);
+    var dur = (Date.now() - x.t0) / 1000;
+    x.r.onstop = function () {
+      stopStream(x.stream);
+      if (!sendIt) return;
+      if (dur < 1) return toast("Hold on a little longer to record a voice note.");
+      var type = String(x.r.mimeType || recMime() || "audio/webm").split(";")[0];
+      var blob = new Blob(x.chunks, { type: type });
+      if (!blob.size) return toast("Nothing was recorded. Try again.");
+      var ext = /mp4|aac/.test(type) ? "m4a" : /ogg/.test(type) ? "ogg" : "webm";
+      var f;
+      try { f = new File([blob], "voice-note-" + Date.now() + "." + ext, { type: type }); }
+      catch (e) { f = blob; f.name = "voice-note-" + Date.now() + "." + ext; }
+      sendFiles([f], { chat: x.chat, voice: true, dur: Math.round(dur) });
+    };
+    try { x.r.stop(); } catch (e) { x.r.onstop(); }
+  }
+
+  // ------------------------------------------------------------------ voice calls
+  // One-to-one calls use their own WebRTC connection; the call is set up over the existing chat link.
+  var call = null; // {cid, peer, dir, state, pc, stream, offer, startedAt, timers}
+  function callCleanTimers() { if (!call) return; clearTimeout(call.ringTimer); clearInterval(call.tick); clearInterval(call.ringer); clearTimeout(call.dropTimer); }
+
+  function showCall() {
+    if (!call) { $("callBox").classList.add("hidden"); keepAwake("call", false); return; }
+    keepAwake("call", true);
+    var ct = contacts[call.peer] || { name: call.peer };
+    $("callBox").classList.remove("hidden");
+    $("callName").textContent = ct.name;
+    $("callAvatar").textContent = initials(ct.name);
+    var st = call.state;
+    $("callState").textContent = st === "starting" ? "Starting..." : st === "calling" ? "Calling..." : st === "ringing-out" ? "Ringing..."
+      : st === "incoming" ? "Incoming voice call" : st === "connecting" ? "Connecting..." : st === "live" ? fmtDur((Date.now() - call.startedAt) / 1000) : "";
+    var box = $("callBtns");
+    box.innerHTML = "";
+    if (st === "incoming") {
+      var no = el("button", "danger-btn", "Decline"); no.onclick = function () { endCall("declined", true); };
+      var yes = el("button", "primary", "Accept"); yes.onclick = acceptCall;
+      box.appendChild(no); box.appendChild(yes);
+      return;
+    }
+    if (st === "live" || st === "connecting") {
+      var mute = el("button", call.muted ? "on" : "", call.muted ? "Unmute" : "Mute");
+      mute.onclick = function () {
+        call.muted = !call.muted;
+        if (call.stream) call.stream.getAudioTracks().forEach(function (t) { t.enabled = !call.muted; });
+        showCall();
+      };
+      box.appendChild(mute);
+      if (call.outputs && call.outputs.length > 1) {
+        var spk = el("button", "", "Sound: " + (call.outputLabel || "phone"));
+        spk.onclick = switchOutput;
+        box.appendChild(spk);
+      }
+    }
+    var end = el("button", "danger-btn", "Hang up"); end.onclick = function () { endCall("hangup", true); };
+    box.appendChild(end);
+  }
+
+  function callPc() {
+    var pc = new RTCPeerConnection({ iceServers: [] });
+    var cid = call.cid;
+    pc.ontrack = function (e) {
+      var a = $("remoteAudio");
+      a.srcObject = e.streams && e.streams[0] ? e.streams[0] : new MediaStream([e.track]);
+      var p = a.play && a.play(); if (p && p.catch) p.catch(function () {});
+    };
+    pc.onconnectionstatechange = function () {
+      if (!call || call.cid !== cid) return;
+      var s = pc.connectionState;
+      if (s === "connected") {
+        clearTimeout(call.dropTimer);
+        if (call.state !== "live") {
+          call.state = "live"; call.startedAt = Date.now();
+          call.tick = setInterval(showCall, 1000);
+          findOutputs();
+          showCall();
+        }
+      } else if (s === "failed" || s === "closed") endCall("dropped", true);
+      else if (s === "disconnected") {
+        clearTimeout(call.dropTimer);
+        call.dropTimer = setTimeout(function () { if (call && call.cid === cid) endCall("dropped", true); }, 10000);
+      }
+    };
+    return pc;
+  }
+
+  function micStream() {
+    return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  }
+
+  function startCall(peer) {
+    var ct = contacts[peer];
+    if (!ct) return;
+    if (call) return toast("You're already in a call.");
+    if (!conns[peer]) return toast(ct.name + " isn't connected. A call only rings when their app is open on the same Wi-Fi.");
+    if (!canMic()) return toast("This browser can't use the microphone here.");
+    call = { cid: newKey(), peer: peer, dir: "out", state: "starting" };
+    var cid = call.cid;
+    showCall();
+    micStream().then(function (stream) {
+      if (!call || call.cid !== cid) return stopStream(stream);
+      call.stream = stream;
+      var pc = call.pc = callPc();
+      stream.getTracks().forEach(function (t) { pc.addTrack(t, stream); });
+      return pc.createOffer().then(function (o) { return pc.setLocalDescription(o); }).then(function () { return gathered(pc); }).then(function () {
+        if (!call || call.cid !== cid) return;
+        var c = conns[peer];
+        if (!c || !send(c, { t: "call", cid: cid, sdp: pc.localDescription.sdp })) { toast(ct.name + " isn't connected any more."); return endCall("failed", false); }
+        call.state = "calling";
+        call.ringTimer = setTimeout(function () { if (call && call.cid === cid && call.state !== "live" && call.state !== "connecting") endCall("noanswer", true); }, 45000);
+        showCall();
+      });
+    }).catch(function () {
+      if (call && call.cid === cid) endCall("failed", false);
+      toast("Couldn't use the microphone. Allow microphone access for this site and try again.");
+    });
+  }
+
+  function onCall(c, msg) {
+    if (typeof msg.cid !== "string" || typeof msg.sdp !== "string" || msg.sdp.length > 20000) return;
+    if (call) {
+      send(c, { t: "cend", cid: msg.cid, why: "busy" });
+      return addCallLine(c.peer, "in", "missed");
+    }
+    call = { cid: msg.cid.slice(0, 40), peer: c.peer, dir: "in", state: "incoming", offer: msg.sdp };
+    var cid = call.cid;
+    send(c, { t: "cring", cid: cid });
+    call.ringTimer = setTimeout(function () { if (call && call.cid === cid && call.state === "incoming") endCall("missed", true); }, 45000);
+    call.ringer = setInterval(function () { beep(); setTimeout(beep, 250); }, 1500);
+    beep();
+    try { if (navigator.vibrate) navigator.vibrate([400, 200, 400]); } catch (e) { /* optional */ }
+    showCall();
+  }
+
+  function acceptCall() {
+    if (!call || call.state !== "incoming") return;
+    var cid = call.cid, peer = call.peer;
+    clearInterval(call.ringer); clearTimeout(call.ringTimer);
+    call.state = "connecting";
+    showCall();
+    micStream().then(function (stream) {
+      if (!call || call.cid !== cid) return stopStream(stream);
+      call.stream = stream;
+      var pc = call.pc = callPc();
+      return pc.setRemoteDescription({ type: "offer", sdp: call.offer }).then(function () {
+        stream.getTracks().forEach(function (t) { pc.addTrack(t, stream); });
+        return pc.createAnswer();
+      }).then(function (a) { return pc.setLocalDescription(a); }).then(function () { return gathered(pc); }).then(function () {
+        if (!call || call.cid !== cid) return;
+        var c = conns[peer];
+        if (!c || !send(c, { t: "cans", cid: cid, sdp: pc.localDescription.sdp })) endCall("dropped", false);
+      });
+    }).catch(function () {
+      if (call && call.cid === cid) endCall("failed", true);
+      toast("Couldn't use the microphone. Allow microphone access for this site and try again.");
+    });
+  }
+
+  function onCallReply(c, msg) {
+    if (!call || call.cid !== msg.cid || call.peer !== c.peer) return;
+    if (msg.t === "cring" && call.dir === "out" && call.state === "calling") { call.state = "ringing-out"; showCall(); }
+    else if (msg.t === "cans" && call.dir === "out" && typeof msg.sdp === "string" && msg.sdp.length < 20000) {
+      clearTimeout(call.ringTimer);
+      call.state = "connecting"; showCall();
+      call.pc.setRemoteDescription({ type: "answer", sdp: msg.sdp }).catch(function () { endCall("failed", true); });
+    } else if (msg.t === "cend") {
+      var why = String(msg.why || "hangup");
+      endCall(call.dir === "out" && call.state !== "live" ? (why === "busy" ? "busy" : why === "declined" ? "declined" : "noanswer") : call.dir === "in" && call.state === "incoming" ? "missed" : "hangup", false);
+    }
+  }
+
+  function endCall(why, tell) {
+    if (!call) return;
+    var x = call;
+    callCleanTimers();
+    call = null;
+    if (tell && conns[x.peer]) send(conns[x.peer], { t: "cend", cid: x.cid, why: why });
+    if (x.stream) stopStream(x.stream);
+    try { if (x.pc) x.pc.close(); } catch (e) { /* ignore */ }
+    try { $("remoteAudio").srcObject = null; } catch (e) { /* ignore */ }
+    showCall();
+    var result = x.startedAt ? "done" : why;
+    addCallLine(x.peer, x.dir, result, x.startedAt ? (Date.now() - x.startedAt) / 1000 : 0);
+  }
+
+  function addCallLine(peer, dir, result, secs) {
+    var ct = contacts[peer];
+    if (!ct) return;
+    var text = result === "done" ? (dir === "out" ? "Outgoing" : "Incoming") + " voice call, " + fmtDur(secs)
+      : dir === "in" ? (result === "declined" ? "You declined a call" : "Missed call")
+      : result === "declined" ? ct.name + " declined the call" : result === "busy" ? ct.name + " was on another call"
+      : result === "noanswer" ? "No answer" : "Call didn't connect";
+    var m = { id: newKey(), peer: peer, from: dir === "out" ? me.id : peer, text: text, ts: Date.now(), status: "call", sys: true, call: true, temp: !!ct.temp };
+    addMessage(m); saveMessage(m);
+    setLast(ct, m); saveContact(ct);
+    if (dir === "in" && result === "missed" && openId !== peer) { ct.unread = (ct.unread || 0) + 1; saveContact(ct); }
+    renderContacts();
+    if (openId === peer) renderMessages();
+  }
+
+  // Loudspeaker, earpiece or headset, where the browser lets a page choose (mostly Chrome on Android and computers).
+  function findOutputs() {
+    var a = $("remoteAudio");
+    if (!call || !a.setSinkId || !navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+    navigator.mediaDevices.enumerateDevices().then(function (list) {
+      if (!call) return;
+      call.outputs = list.filter(function (d) { return d.kind === "audiooutput"; });
+      call.outIndex = 0;
+      showCall();
+    }).catch(function () {});
+  }
+  function switchOutput() {
+    if (!call || !call.outputs || !call.outputs.length) return;
+    call.outIndex = (call.outIndex + 1) % call.outputs.length;
+    var d = call.outputs[call.outIndex];
+    $("remoteAudio").setSinkId(d.deviceId).then(function () {
+      call.outputLabel = (d.label || "output " + (call.outIndex + 1)).slice(0, 24);
+      showCall();
+    }).catch(function () { toast("Couldn't switch the sound output."); });
+  }
 
   // ------------------------------------------------------------------ rendering
   function updateNet() {
@@ -14239,24 +15033,30 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   function renderContacts() {
     var box = $("contacts");
     box.innerHTML = "";
-    var ids = Object.keys(contacts).sort(function (a, b) {
-      var ta = Math.max(contacts[a].last ? contacts[a].last.ts : 0, contacts[a].lastTemp ? contacts[a].lastTemp.ts : 0);
-      var tb = Math.max(contacts[b].last ? contacts[b].last.ts : 0, contacts[b].lastTemp ? contacts[b].lastTemp.ts : 0);
-      return tb - ta || String(contacts[a].name).localeCompare(contacts[b].name);
+    var stamp = function (o) { return Math.max(o.last ? o.last.ts : 0, o.lastTemp ? o.lastTemp.ts : 0); };
+    var ids = Object.keys(contacts).concat(Object.keys(groups).map(gkey));
+    ids.sort(function (a, b) {
+      var oa = chatObj(a), ob = chatObj(b);
+      return stamp(ob) - stamp(oa) || String(oa.name).localeCompare(ob.name);
     });
     $("emptyContacts").classList.toggle("hidden", ids.length > 0);
     var unreadTotal = 0;
     ids.forEach(function (id) {
-      var ct = contacts[id];
+      var ct = chatObj(id), g = isG(id) ? ct : null;
       unreadTotal += ct.unread || 0;
       var row = el("div", "contact" + (id === openId ? " active" : ""));
-      row.appendChild(el("div", "avatar" + (conns[id] ? " online" : ""), initials(ct.name)));
+      var online = g ? others(g).some(function (p) { return conns[p]; }) : !!conns[id];
+      row.appendChild(el("div", "avatar" + (g ? " group" : "") + (online ? " online" : ""), initials(ct.name)));
       var mid = el("div", "grow");
       mid.appendChild(el("div", "cname", ct.name));
       var lastM = ct.lastTemp && (!ct.last || ct.lastTemp.ts > ct.last.ts) ? ct.lastTemp : ct.last;
-      var prev = ct.removedByThem ? "Removed the pairing. Pair again by QR to chat."
-        : lastM ? (lastM.from === me.id ? "You: " : "") + lastM.text
-        : (conns[id] ? "Connected" : "Paired") + " · " + id;
+      var who = lastM ? (lastM.from === me.id ? "You: " : g ? memberName(g, lastM.from) + ": " : "") : "";
+      var prev = g
+        ? (g.gone === "left" ? "You left this group" : g.gone === "removed" ? "You were removed from this group" : g.gone === "ended" ? "This group was ended"
+          : lastM ? who + lastM.text : "Group · " + g.members.length + " members")
+        : ct.removedByThem ? "Removed the pairing. Pair again by QR to chat."
+        : lastM ? who + lastM.text
+        : (conns[id] ? "Connected" : "Paired") + (ct.viaGroup ? " through the group " + ct.viaGroup : " · " + id);
       mid.appendChild(el("div", "cprev", prev));
       row.appendChild(mid);
       if (ct.unread) row.appendChild(el("span", "badge", String(ct.unread)));
@@ -14267,7 +15067,8 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   }
 
   function openChat(id) {
-    if (!contacts[id]) return;
+    if (!chatObj(id)) return;
+    if (rec && rec.chat !== id) stopRec(false);
     openId = id;
     document.querySelector(".layout").classList.add("chatting");
     $("chatEmpty").classList.add("hidden");
@@ -14280,6 +15081,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   }
 
   function closeChat() {
+    if (rec) stopRec(false);
     openId = null;
     document.querySelector(".layout").classList.remove("chatting");
     $("chatBox").classList.add("hidden");
@@ -14288,20 +15090,32 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   }
 
   function markRead(id) {
-    var ct = contacts[id];
-    if (ct && ct.unread) { ct.unread = 0; saveContact(ct); }
+    var ct = chatObj(id);
+    if (ct && ct.unread) { ct.unread = 0; if (isG(id)) saveGroup(ct); else saveContact(ct); }
     renderContacts();
+    if (ct && !document.hidden) sendReads(id);
   }
 
   function renderChatHead() {
-    var ct = contacts[openId];
+    var ct = chatObj(openId);
     if (!ct) return closeChat();
+    var g = isG(openId) ? ct : null;
+    var typingNow = typingText(openId);
     $("chatName").textContent = ct.name;
-    $("chatId").textContent = ct.id;
-    $("chatStatus").textContent = ct.removedByThem ? "not paired" : conns[openId] ? "connected" : "not connected, messages wait until you reconnect";
+    if (g) {
+      var on = others(g).filter(function (p) { return conns[p]; }).length;
+      $("chatId").textContent = g.members.map(function (x) { return memberName(g, x.id); }).join(", ");
+      $("chatStatus").textContent = g.gone ? (g.gone === "left" ? "you left" : g.gone === "removed" ? "you were removed" : "ended")
+        : typingNow || (on + " of " + others(g).length + " connected");
+    } else {
+      $("chatId").textContent = ct.id;
+      $("chatStatus").textContent = ct.removedByThem ? "not paired" : typingNow || (conns[openId] ? "connected" : "not connected, messages wait until you reconnect");
+    }
+    $("btnCall").classList.toggle("hidden", !!g);
     $("btnTemp").textContent = "Temporary: " + (ct.temp ? "on" : "off");
     $("btnTemp").classList.toggle("on", !!ct.temp);
     $("tempBanner").classList.toggle("hidden", !ct.temp);
+    $("btnMic").classList.toggle("hidden", !(canMic() && window.MediaRecorder));
   }
 
   function renderMessages() {
@@ -14309,14 +15123,25 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     var atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
     box.innerHTML = "";
     var lastDay = "";
+    var g = gOf(openId);
     (messages[openId] || []).forEach(function (m) {
+      if (m.hidden) return;
       var day = fmtDay(m.ts);
       if (day !== lastDay) { box.appendChild(el("div", "daysep", day)); lastDay = day; }
+      if (m.sys) {
+        var line = el("div", "sysline" + (m.call ? " callline" : ""), m.text + " · " + fmtTime(m.ts));
+        if (m.call && !g) line.onclick = function () { startCall(openId); };
+        box.appendChild(line);
+        return;
+      }
       var mine = m.from === me.id;
       var b = el("div", "msg" + (mine ? " mine" : "") + (m.temp ? " temp" : "") + (m.file ? " hasfile" : ""));
+      if (g && !mine) b.appendChild(el("div", "author", memberName(g, m.from)));
       if (m.file) b.appendChild(fileBody(m)); else b.appendChild(document.createTextNode(m.text));
-      var tick = !mine || m.file ? "" : m.status === "delivered" ? " ✓✓" : m.status === "sent" ? " ✓" : " · waiting";
-      b.appendChild(el("div", "t", (m.temp ? "temporary · " : "") + fmtTime(m.ts) + tick));
+      var tick = !mine || m.file ? "" : m.status === "read" ? " ✓✓" : m.status === "delivered" ? " ✓✓" : m.status === "sent" ? " ✓" : " · waiting";
+      var t = el("div", "t" + (mine && m.status === "read" && !m.file ? " read" : ""), (m.temp ? "temporary · " : "") + fmtTime(m.ts) + tick);
+      if (mine && g && !m.file && m.status !== "read" && (m.readBy || []).length) t.title = "Read by " + m.readBy.map(function (p) { return memberName(g, p); }).join(", ");
+      b.appendChild(t);
       box.appendChild(b);
     });
     if (atBottom || box.dataset.for !== openId) box.scrollTop = box.scrollHeight;
@@ -14338,6 +15163,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     t.style.height = Math.min(t.scrollHeight, 140) + "px";
   }
   $("msgInput").addEventListener("input", autoGrow);
+  $("msgInput").addEventListener("input", function () { noteTyping(); });
   $("msgInput").addEventListener("keydown", function (e) {
     if (e.key === "Enter" && !e.shiftKey && window.innerWidth > 720) {
       e.preventDefault();
@@ -14346,17 +15172,65 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   });
 
   $("btnTemp").onclick = function () {
-    var ct = contacts[openId];
+    var ct = chatObj(openId);
     if (!ct) return;
     ct.temp = !ct.temp;
     ct.tempAt = Date.now();
-    saveContact(ct);
-    if (conns[openId]) send(conns[openId], { t: "temp", on: ct.temp, at: ct.tempAt });
-    toast(ct.temp ? "Temporary chat on. New messages won't be saved on either device." : "Temporary chat off. New messages will be saved.");
+    if (isG(openId)) {
+      saveGroup(ct);
+      others(ct).forEach(function (p) { if (conns[p]) send(conns[p], { t: "gtemp", g: ct.gid, on: ct.temp, at: ct.tempAt }); });
+      toast(ct.temp ? "Temporary chat on for this group. New messages won't be saved." : "Temporary chat off. New messages will be saved.");
+    } else {
+      saveContact(ct);
+      if (conns[openId]) send(conns[openId], { t: "temp", on: ct.temp, at: ct.tempAt });
+      toast(ct.temp ? "Temporary chat on. New messages won't be saved on either device." : "Temporary chat off. New messages will be saved.");
+    }
     renderChatHead();
   };
 
+  $("btnCall").onclick = function () { if (openId && !isG(openId)) startCall(openId); };
+  $("btnMic").onclick = startRec;
+  $("recCancel").onclick = function () { stopRec(false); };
+  $("recSend").onclick = function () { stopRec(true); };
+
+  function pickContacts(body, exclude) {
+    var list = el("div", "picklist");
+    var ids = Object.keys(contacts).filter(function (id) { return contacts[id].secret && !contacts[id].removedByThem && exclude.indexOf(id) < 0; })
+      .sort(function (a, b) { return String(contacts[a].name).localeCompare(contacts[b].name); });
+    var boxes = [];
+    ids.forEach(function (id) {
+      var l = el("label", "pick");
+      var cb = el("input"); cb.type = "checkbox"; cb.value = id;
+      l.appendChild(cb); l.appendChild(el("span", null, contacts[id].name));
+      list.appendChild(l); boxes.push(cb);
+    });
+    if (!ids.length) list.appendChild(el("p", "muted small", "No paired devices to add yet. Pair them by QR first."));
+    body.appendChild(list);
+    return function () { return boxes.filter(function (b) { return b.checked; }).map(function (b) { return b.value; }); };
+  }
+
+  $("btnNewGroup").onclick = function () {
+    openModal(function (body) {
+      body.appendChild(el("h2", null, "New group"));
+      body.appendChild(el("label", null, "Group name"));
+      var name = el("input"); name.maxLength = 60; name.placeholder = "e.g. Family"; body.appendChild(name);
+      body.appendChild(el("label", null, "Members (devices you've paired with)"));
+      var picked = pickContacts(body, []);
+      body.appendChild(el("p", "muted small", "Everyone in the group is also paired with each other through you, so they can reach each other directly."));
+      var go = el("button", "primary wide", "Create group");
+      go.onclick = function () {
+        var n = name.value.trim().replace(/\s+/g, " ").slice(0, 60), ids = picked();
+        if (!n) return toast("Give the group a name.");
+        if (!ids.length) return toast("Pick at least one member.");
+        closeModal();
+        createGroup(n, ids);
+      };
+      body.appendChild(go);
+    });
+  };
+
   $("btnChatMenu").onclick = function () {
+    if (isG(openId)) return groupMenu(gOf(openId));
     var ct = contacts[openId];
     if (!ct) return;
     openModal(function (body) {
@@ -14378,21 +15252,90 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     });
   };
 
+  function groupMenu(g) {
+    if (!g) return;
+    var owner = g.owner === me.id;
+    openModal(function (body) {
+      body.appendChild(el("h2", null, g.name));
+      body.appendChild(el("p", "muted small", g.members.length + " members. Made by " + memberName(g, g.owner) + "."));
+      var list = el("div", "members");
+      g.members.forEach(function (x) {
+        var row = el("div", "member");
+        row.appendChild(el("span", "grow", memberName(g, x.id) + (x.id === g.owner ? " (owner)" : "") + (x.id !== me.id ? (conns[x.id] ? " · connected" : "") : "")));
+        if (owner && !g.gone && x.id !== me.id) {
+          var rm = el("button", "link danger", "Remove");
+          rm.onclick = function () {
+            if (!confirm("Remove " + memberName(g, x.id) + " from " + g.name + "?")) return;
+            removeMember(g, x.id, "You removed " + memberName(g, x.id)); closeModal();
+          };
+          row.appendChild(rm);
+        }
+        list.appendChild(row);
+      });
+      body.appendChild(list);
+      var menu = el("div", "menu");
+      if (owner && !g.gone) {
+        var addB = el("button", "", "Add members");
+        addB.onclick = function () {
+          openModal(function (b2) {
+            b2.appendChild(el("h2", null, "Add to " + g.name));
+            var picked = pickContacts(b2, memberIds(g));
+            var go = el("button", "primary wide", "Add");
+            go.onclick = function () { var ids = picked(); if (!ids.length) return toast("Pick someone to add."); closeModal(); addMembers(g, ids); };
+            b2.appendChild(go);
+          });
+        };
+        var ren = el("button", "", "Rename group");
+        ren.onclick = function () {
+          var n = (prompt("New group name", g.name) || "").trim().slice(0, 60);
+          if (!n) return;
+          g.name = n; g.v = Date.now(); saveGroup(g); shareGroup(g); closeModal(); renderContacts(); renderChatHead();
+        };
+        menu.appendChild(addB); menu.appendChild(ren);
+      }
+      var clear = el("button", "", "Clear chat history");
+      clear.onclick = function () {
+        if (!confirm("Delete all messages in " + g.name + " on this device? This can't be undone.")) return;
+        clearHistory(gkey(g.gid)).then(function () { closeModal(); toast("Chat history cleared on this device"); });
+      };
+      menu.appendChild(clear);
+      if (!g.gone) {
+        var leave = el("button", "danger-btn", owner ? "End the group for everyone" : "Leave group");
+        leave.onclick = function () {
+          if (!confirm(owner ? "End " + g.name + " for everyone? Members keep their history but can't send to it any more." : "Leave " + g.name + "?")) return;
+          leaveGroup(g); closeModal();
+        };
+        menu.appendChild(leave);
+      } else {
+        var del = el("button", "danger-btn", "Delete this group from this device");
+        del.onclick = function () { if (!confirm("Delete " + g.name + " and its history from this device?")) return; deleteGroup(g).then(closeModal); };
+        menu.appendChild(del);
+      }
+      body.appendChild(menu);
+    });
+  }
+
   function clearHistory(peer) {
     var keys = [];
     (messages[peer] || []).forEach(function (m) {
-      if (m.file) { if (["offer", "sending", "sent", "paused", "receiving", "incoming", "accepting"].indexOf(m.file.state) >= 0) cancelFile(m); dropTransfer(m); opfsRemove(m.id); keys.push("f-" + m.id); if (fileUrls[m.id]) { try { URL.revokeObjectURL(fileUrls[m.id]); } catch (e) {} delete fileUrls[m.id]; } }
+      if (m.file) {
+        if (m.carriers) Object.keys(m.carriers).forEach(function (p) { var cm = fileIndex[m.carriers[p]]; if (cm) cancelFile(cm); });
+        if (["offer", "sending", "sent", "paused", "receiving", "incoming", "accepting"].indexOf(m.file.state) >= 0) cancelFile(m);
+        dropTransfer(m); opfsRemove(m.id); keys.push("f-" + m.id); delete fileIndex[m.id];
+        if (fileUrls[m.id]) { try { URL.revokeObjectURL(fileUrls[m.id]); } catch (e) {} delete fileUrls[m.id]; }
+      }
       if (!m.temp) keys.push("m-" + m.id);
     });
     messages[peer] = [];
-    var ct = contacts[peer];
+    var ct = chatObj(peer);
     ct.last = null; ct.lastTemp = null; ct.unread = 0;
-    return idb.delMany(keys).then(function () { return saveContact(ct); }).then(function () {
+    return idb.delMany(keys).then(function () { return isG(peer) ? saveGroup(ct) : saveContact(ct); }).then(function () {
       renderContacts(); if (openId === peer) renderMessages();
     });
   }
 
   function forgetContact(peer) {
+    if (call && call.peer === peer) endCall("hangup", true);
     var c = conns[peer];
     if (c) { send(c, { t: "forget" }); setTimeout(function () { closeConn(c); }, 300); }
     var ct = contacts[peer];
@@ -14622,6 +15565,13 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         };
         body.appendChild(rl);
         body.appendChild(el("p", "muted small", "The relay is the free PeerJS server. It only passes short, encrypted connection notes; messages and files always go directly over the Wi-Fi."));
+        [["noTyping", "Show when I'm typing, and when others are"], ["noReceipts", "Send read receipts (blue ticks)"]].forEach(function (o) {
+          var l = el("label", "row"); l.style.alignItems = "center";
+          var cb = el("input"); cb.type = "checkbox"; cb.checked = !me[o[0]]; cb.style.flex = "0 0 auto"; cb.style.width = "auto";
+          l.appendChild(cb); l.appendChild(el("span", null, o[1]));
+          cb.onchange = function () { me[o[0]] = !cb.checked; saveMe(); };
+          body.appendChild(l);
+        });
 
         body.appendChild(el("label", null, "Device name"));
         var row = el("div", "row");
@@ -14694,6 +15644,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   function exportBackup(pass) {
     var salt = rand(16);
     var data = { me: me, contacts: Object.keys(contacts).map(function (k) { return contactRecord(contacts[k]); }),
+      groups: Object.keys(groups).map(function (k) { return groupRecord(groups[k]); }),
       messages: [].concat.apply([], Object.keys(messages).map(function (k) { return messages[k].filter(function (m) { return !m.temp; }); })) };
     return pinKey(pass, salt).then(function (k) { return encryptWith(k, data); }).then(function (sealed) {
       var file = JSON.stringify({ app: "offline-messenger", v: 1, salt: b64u(salt), iv: sealed.iv, ct: sealed.ct });
@@ -14724,6 +15675,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         var jobs = [saveMe()];
         contacts = {}; messages = {};
         data.contacts.forEach(function (c) { contacts[c.id] = c; jobs.push(saveContact(c)); });
+        (data.groups || []).forEach(function (g) { groups[g.gid] = g; jobs.push(saveGroup(g)); });
         data.messages.forEach(function (m) { addMessage(m); jobs.push(saveMessage(m)); });
         return Promise.all(jobs);
       });
@@ -14733,8 +15685,9 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   };
 
   // test hook (used only by automated tests)
-  window.__om = { state: function () { return { me: me, contacts: contacts, messages: messages, conns: conns, qrSession: qrSession, srvOpen: srv.open, xfers: xfers, fileUrls: fileUrls }; },
-    sendFiles: function (list) { sendFiles(list); }, acceptFile: function (m) { return acceptFile(m); },
+  window.__om = { state: function () { return { me: me, contacts: contacts, messages: messages, conns: conns, qrSession: qrSession, srvOpen: srv.open, xfers: xfers, fileUrls: fileUrls, groups: groups, call: call, fileIndex: fileIndex }; },
+    createGroup: createGroup, startCall: startCall, openChat: function (id) { openChat(id); },
+    sendFiles: function (list, opts) { sendFiles(list, opts); }, acceptFile: function (m) { return acceptFile(m); },
     handleScanned: handleScanned, sdpToSig: sdpToSig, sigToSdp: sigToSdp, encodeSig: encodeSig };
 
   start();
