@@ -1,6 +1,6 @@
 /* Keeps a copy of the app on the device so it opens with no internet. */
-var CACHE = "offline-messenger-1file-v3";
-var FILES = ["./", "index.html"];
+var CACHE = "offline-messenger-1file-v4";
+var FILES = ["./", "index.html", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));
