@@ -1,0 +1,14 @@
+{
+  "name": "Offline Messenger",
+  "short_name": "Messenger",
+  "description": "Chat, share files and call nearby devices on the same Wi-Fi, with no internet and no server.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f3f5f4",
+  "theme_color": "#1f6f5c",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}
